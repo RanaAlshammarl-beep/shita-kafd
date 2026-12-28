@@ -13,15 +13,32 @@ const server = http.createServer((req, res) => {
 
 const wss = new WebSocketServer({ server, maxPayload: 1024 });
 let nextId = 1;
+const MAX_PER_ROOM = 15;
+
+// if a room is full, the next players go to a copy of it
+function findRoom(name) {
+  const count = r => [...wss.clients].filter(c => c.room === r).length;
+  let room = name, i = 2;
+  while (count(room) >= MAX_PER_ROOM) room = name + '#' + i++;
+  return room;
+}
+
+// keep only the fields the game uses
+function clean(d) {
+  const num = v => (Number.isFinite(v) ? v : 0);
+  const out = { on: d.on === true, n: typeof d.n === 'string' ? d.n.slice(0, 16) : '' };
+  for (const k of ['x', 'z', 'r', 'a', 'h', 'k', 's', 'c']) out[k] = num(d[k]);
+  return out;
+}
 
 wss.on('connection', (ws, req) => {
-  ws.room = (new URL(req.url, 'http://x').searchParams.get('room') || 'main').slice(0, 40);
+  ws.room = findRoom((new URL(req.url, 'http://x').searchParams.get('room') || 'main').slice(0, 40));
   ws.id = String(nextId++);
   ws.presence = null;
   ws.on('message', data => {
     try {
       const d = JSON.parse(data);
-      if (d && typeof d === 'object') ws.presence = d;
+      if (d && typeof d === 'object') ws.presence = clean(d);
     } catch {}
   });
   ws.on('error', () => {});
